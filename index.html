@@ -3,11 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>新幹線列車在線</title>
+<title>東海道・山陽新幹線 列車走行位置</title>
 <meta name="description" content="東海道・山陽新幹線（東京〜博多）の列車走行位置をリアルタイム表示します。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="新幹線在線">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#083f6e">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -16,7 +24,7 @@
   <div class="header-inner">
     <div class="title-block">
       <h1>東海道・山陽新幹線</h1>
-      <p class="subtitle">列車在線位置 <span class="route-range">東京 〜 博多</span></p>
+      <p class="subtitle">列車走行位置 <span class="route-range">東京 〜 博多</span></p>
     </div>
     <div class="header-actions">
       <div class="update-info">
@@ -36,7 +44,10 @@
   </div>
 </main>
 
-
+<footer class="site-footer">
+  <p>列車アイコンをタップすると、列車番号・時刻・回送区間などの詳細を表示します。</p>
+  <p class="disclaimer">本サイトは非公式です。表示内容は取得時点の情報であり、実際の運行状況と異なる場合があります。最新の運行情報は各JRの公式情報をご確認ください。</p>
+</footer>
 
 <!-- 列車詳細ポップアップ -->
 <div id="modal-backdrop" class="modal-backdrop" hidden>

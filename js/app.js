@@ -432,6 +432,15 @@ function trainNumberLabel(fourDigit) {
   return `${String(parseInt(String(fourDigit), 10))}A`;
 }
 
+// 「小倉〜新下関間走行中」の「間走行中」だけ小さく表示する
+function formatPosition(position) {
+  const suffix = "間走行中";
+  if (position && position.endsWith(suffix)) {
+    return `${esc(position.slice(0, -suffix.length))}<span class="position-suffix">${suffix}</span>`;
+  }
+  return esc(position);
+}
+
 function detailHtml(type, number, bound, train, ctx) {
   const four = train.trainNumber4Digit || "";
   const gosu = four ? gosuFrom4Digit(four) : gosuLabel(number);
@@ -504,7 +513,7 @@ function detailHtml(type, number, bound, train, ctx) {
     <div class="detail-grid">
       <div class="detail-item">
         <div class="label">現在の位置</div>
-        <div class="value">${esc(ctx.position)}${ctx.track ? `（${esc(ctx.track)}番線）` : ""}</div>
+        <div class="value">${formatPosition(ctx.position)}${ctx.track ? `（${esc(ctx.track)}番線）` : ""}</div>
       </div>
       <div class="detail-item">
         <div class="label">遅延</div>
@@ -528,7 +537,7 @@ function detailHtml(type, number, bound, train, ctx) {
       </div>
     </div>
 
-    <h3 class="detail-section-title">運転区間（回送区間を含む）</h3>
+    <h3 class="detail-section-title">運転区間</h3>
     <ul class="service-list">${serviceHtml || "<li>情報なし</li>"}</ul>
 
     <h3 class="detail-section-title">停車駅・時刻</h3>
