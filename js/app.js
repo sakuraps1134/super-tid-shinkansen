@@ -4,26 +4,62 @@
    東海道・山陽新幹線 列車走行位置
    - 位置API: train_location_info.json
    - 詳細API: train_info_{種別コード}_{号数}.json
-   いずれも Cloudflare Workers プロキシ経由で取得する想定。
+   Cloudflare Workers プロキシ経由で取得する。
    ============================================================ */
 
 /* ---------- コード表 ---------- */
 
 // 東京〜博多の駅順（stationOrder）
 const STATIONS = [
-  ["1", "東京", true], ["2", "品川", true], ["3", "新横浜", true],
-  ["4", "小田原", false], ["5", "熱海", false], ["6", "三島", false],
-  ["32", "新富士", false], ["7", "静岡", true], ["33", "掛川", false],
-  ["8", "浜松", true], ["9", "豊橋", false], ["34", "三河安城", false],
-  ["10", "名古屋", true], ["11", "岐阜羽島", false], ["12", "米原", false],
-  ["13", "京都", true], ["15", "新大阪", true], ["16", "新神戸", true],
-  ["17", "西明石", false], ["18", "姫路", true], ["19", "相生", false],
-  ["20", "岡山", true], ["21", "新倉敷", false], ["22", "福山", false],
-  ["35", "新尾道", false], ["23", "三原", false], ["41", "東広島", false],
-  ["24", "広島", true], ["25", "新岩国", false], ["26", "徳山", false],
-  ["27", "新山口", false], ["42", "厚狭", false], ["28", "新下関", false],
-  ["29", "小倉", true], ["30", "博多", true],
+  ["1", "東京"], ["2", "品川"], ["3", "新横浜"], ["4", "小田原"],
+  ["5", "熱海"], ["6", "三島"], ["32", "新富士"], ["7", "静岡"],
+  ["33", "掛川"], ["8", "浜松"], ["9", "豊橋"], ["34", "三河安城"],
+  ["10", "名古屋"], ["11", "岐阜羽島"], ["12", "米原"], ["13", "京都"],
+  ["15", "新大阪"], ["16", "新神戸"], ["17", "西明石"], ["18", "姫路"],
+  ["19", "相生"], ["20", "岡山"], ["21", "新倉敷"], ["22", "福山"],
+  ["35", "新尾道"], ["23", "三原"], ["41", "東広島"], ["24", "広島"],
+  ["25", "新岩国"], ["26", "徳山"], ["27", "新山口"], ["42", "厚狭"],
+  ["28", "新下関"], ["29", "小倉"], ["30", "博多"],
 ];
+
+// 駅ごとの番線（表示順）
+const TRACKS = {
+  "1": [14, 15, 16, 17, 18, 19],
+  "2": [21, 22, 23, 24],
+  "3": [1, 2, 3, 4],
+  "4": [14, 13],
+  "5": [7, 6],
+  "6": [6, 5],
+  "32": [1, 2],
+  "7": [5, 6],
+  "33": [4, 5],
+  "8": [5, 6],
+  "9": [11, 12, 13],
+  "34": [2, 1],
+  "10": [14, 15, 16, 17],
+  "11": [0, 1, 2, 3],
+  "12": [13, 12, 11],
+  "13": [11, 12, 13, 14],
+  "15": [27, 26, 25, 24, 23, 22, 21, 20],
+  "16": [2, 1],
+  "17": [12, 11],
+  "18": [11, 12, 13],
+  "19": [12, 11],
+  "20": [24, 23, 22, 21],
+  "21": [2, 1],
+  "22": [2, 1],
+  "35": [2, 1],
+  "23": [7, 6],
+  "41": [2, 1],
+  "24": [14, 13, 12, 11],
+  "25": [1, 2, 3],
+  "26": [6, 7],
+  "27": [11, 12],
+  "42": [11, 12],
+  "28": [3, 2, 1],
+  "29": [14, 13, 12, 11],
+  "30": [11, 12, 13, 14, 15, 16],
+};
 
 // 詳細表示用（九州新幹線区間・車両基地を含む）
 const STATION_NAMES = {
@@ -35,6 +71,7 @@ const STATION_NAMES = {
   "21": "新倉敷", "22": "福山", "35": "新尾道", "23": "三原",
   "41": "東広島", "24": "広島", "25": "新岩国", "26": "徳山",
   "27": "新山口", "42": "厚狭", "28": "新下関", "29": "小倉", "30": "博多",
+  "31": "博多総合車両所",
   "46": "新鳥栖", "47": "久留米", "48": "筑後船小屋", "49": "新大牟田",
   "50": "新玉名", "51": "熊本", "52": "新八代", "53": "新水俣",
   "54": "出水", "55": "川内", "56": "鹿児島中央", "60": "熊本総合車両所",
@@ -44,9 +81,6 @@ const TRAIN_TYPES = {
   "1": "ひかり", "2": "こだま", "6": "のぞみ", "8": "団体", "9": "回送",
   "10": "みずほ", "11": "さくら", "12": "つばめ", "255": "未設定",
 };
-
-// 凡例の表示順
-const LEGEND_ORDER = ["6", "1", "2", "10", "11", "12", "8", "9"];
 
 const BOUND_NAMES = { "1": "上り（東京方面）", "2": "下り（博多方面）" };
 
@@ -64,19 +98,16 @@ function apiUrl(file) {
 
 /* ---------- 状態 ---------- */
 
-let lastData = null;          // 直近の位置データ
-let countdown = REFRESH_SEC;  // 次回自動更新まで（秒）
+let lastData = null;
+let countdown = REFRESH_SEC;
 let refreshing = false;
-const hiddenTypes = new Set(); // フィルターで非表示の種別
-let delayOnly = false;
-const detailCache = new Map(); // "種別_号数" -> {at, data}
+const detailCache = new Map();
 
 const $ = (sel) => document.querySelector(sel);
 const routeEl = $("#route");
 const updatedAtEl = $("#updated-at");
 const countdownEl = $("#countdown");
 const refreshBtn = $("#refresh-btn");
-const legendEl = $("#legend");
 
 /* ---------- ユーティリティ ---------- */
 
@@ -92,6 +123,19 @@ function stationName(code) {
 
 function typeName(code) {
   return TRAIN_TYPES[String(code)] || `種別${code}`;
+}
+
+// 号数表示: 先頭の0を取り除く（"0027" -> "27", "0001" -> "1"）
+function gosuLabel(num) {
+  const n = parseInt(String(num), 10);
+  return Number.isNaN(n) ? String(num) : String(n);
+}
+
+// 4桁列車番号 -> 号数（1桁目を取り除いた3桁、頭の0は除く）
+// "9311" -> "311", "0027" -> "27", "0001" -> "1"
+function gosuFrom4Digit(fourDigit) {
+  if (!fourDigit) return "";
+  return gosuLabel(String(fourDigit).slice(1));
 }
 
 // 0時からの分数 -> "H:MM"
@@ -119,7 +163,7 @@ async function fetchLocation() {
   return json.trainLocationInfo;
 }
 
-async function refresh(manual = false) {
+async function refresh() {
   if (refreshing) return;
   refreshing = true;
   refreshBtn.disabled = true;
@@ -155,34 +199,28 @@ function indexByStation(entries) {
   return map;
 }
 
-function visibleTrains(trains) {
-  return (trains || []).filter((tr) =>
-    !hiddenTypes.has(String(tr.train)) &&
-    (!delayOnly || (tr.delay || 0) > 0)
-  );
-}
-
-function trainChip(tr, bound, positionText) {
+// 五角形アイコン＋愛称・号数のマーカー
+function trainMarker(tr, bound, positionText) {
   const type = String(tr.train);
   const delay = tr.delay || 0;
-  const track = tr.track != null
-    ? `<span class="track">${esc(tr.track)}番線</span>` : "";
+  const dirClass = bound === "1" ? "up" : "down";
+  const label = `${typeName(type)}${gosuLabel(tr.trainNumber)}号 ${positionText}` +
+    (delay > 0 ? ` ${delay}分遅れ` : "");
   const badge = delay > 0
     ? `<span class="delay-badge">+${esc(delay)}分</span>` : "";
-  const label = `${typeName(type)}${tr.trainNumber}号 ${positionText}` +
-    (delay > 0 ? ` ${delay}分遅れ` : "");
-  return `<button type="button" class="train-chip t${esc(type)}"
+  const icon = `<span class="penta t${esc(type)}" aria-hidden="true"></span>`;
+  const text = `<span class="train-label">
+      <span class="name">${esc(typeName(type))}${badge}</span>
+      <span class="num">${esc(gosuLabel(tr.trainNumber))}</span>
+    </span>`;
+  // 下り: アイコンが左、ラベルが右 / 上り: ラベルが左、アイコンが右
+  const inner = bound === "1" ? text + icon : icon + text;
+  return `<button type="button" class="train-marker ${dirClass}"
     data-train="${esc(type)}" data-number="${esc(tr.trainNumber)}"
     data-bound="${esc(bound)}" data-delay="${esc(delay)}"
     data-track="${tr.track != null ? esc(tr.track) : ""}"
     data-position="${esc(positionText)}"
-    aria-label="${esc(label)}" title="${esc(label)}">
-    ${badge}<span class="num">${esc(tr.trainNumber)}</span>${track}
-  </button>`;
-}
-
-function laneHtml(trains, bound, positionText) {
-  return visibleTrains(trains).map((tr) => trainChip(tr, bound, positionText)).join("");
+    aria-label="${esc(label)}" title="${esc(label)}">${inner}</button>`;
 }
 
 function render(data) {
@@ -193,28 +231,72 @@ function render(data) {
   const betweenUp = indexByStation(data.betweenStation?.bounds?.["1"]);
   const betweenDown = indexByStation(data.betweenStation?.bounds?.["2"]);
 
-  renderLegend(data);
-
   let html = "";
-  STATIONS.forEach(([code, name, major], i) => {
-    // 駅の行
-    html += `<div class="station-row${major ? " major" : ""}">
-      <div class="lane lane-up">${laneHtml(atUp[code], "1", `${name}駅停車中`)}</div>
-      <div class="station-cell">
-        <div class="station-dot"></div>
-        <div class="station-name">${esc(name)}</div>
-      </div>
-      <div class="lane lane-down">${laneHtml(atDown[code], "2", `${name}駅停車中`)}</div>
-    </div>`;
+  STATIONS.forEach(([code, name], i) => {
+    // 駅にいる列車を番線ごとに振り分け
+    const byTrack = {};
+    const noTrack = [];
+    for (const [bound, map] of [["1", atUp], ["2", atDown]]) {
+      for (const tr of map[code] || []) {
+        if (tr.track != null && (TRACKS[code] || []).includes(tr.track)) {
+          (byTrack[tr.track] ||= []).push([tr, bound]);
+        } else {
+          noTrack.push([tr, bound]);
+        }
+      }
+    }
 
-    // 駅間の行（betweenStationのstationは「最後に発車・通過した駅」）
+    const tracks = TRACKS[code] || [];
+    const cells = tracks.map((track) => {
+      const markers = (byTrack[track] || [])
+        .map(([tr, bound]) => trainMarker(tr, bound, `${name}駅 ${track}番線停車中`))
+        .join("");
+      return `<div class="track-cell">${markers}
+        <span class="track-label">${track}番線</span></div>`;
+    }).join("");
+
+    // 番線不明の列車は駅ボックス下部に表示（通常は発生しない想定）
+    const extra = noTrack.length
+      ? `<div class="track-grid" style="grid-template-columns:repeat(${noTrack.length},1fr);margin-top:3px">` +
+        noTrack.map(([tr, bound]) =>
+          `<div class="track-cell">${trainMarker(tr, bound, `${name}駅停車中`)}
+            <span class="track-label">番線不明</span></div>`).join("") +
+        `</div>`
+      : "";
+
+    const isFirst = i === 0;
+    const isLast = i === STATIONS.length - 1;
+    const plateBounds = isFirst
+      ? `<span class="only-down">下り</span>`
+      : isLast
+        ? `<span>上り</span>`
+        : `<span>上り</span><span>下り</span>`;
+
+    html += `<section class="station-box" aria-label="${esc(name)}駅">
+      <div class="station-plate">
+        <span class="station-name">${esc(name)}</span>
+        <div class="plate-line"></div>
+        <div class="plate-bounds">${plateBounds}</div>
+      </div>
+      <div class="track-grid" style="grid-template-columns:repeat(${tracks.length},1fr)">
+        ${cells}
+      </div>
+      ${extra}
+    </section>`;
+
+    // 駅間（betweenStationのstationは「最後に発車・通過した駅」）
     const next = STATIONS[i + 1];
     if (next) {
       const [nextCode, nextName] = next;
-      html += `<div class="segment-row">
-        <div class="lane lane-up">${laneHtml(betweenUp[nextCode], "1", `${nextName}〜${name}間走行中`)}</div>
-        <div class="segment-cell"></div>
-        <div class="lane lane-down">${laneHtml(betweenDown[code], "2", `${name}〜${nextName}間走行中`)}</div>
+      const upMarkers = (betweenUp[nextCode] || [])
+        .map((tr) => trainMarker(tr, "1", `${nextName}〜${name}間走行中`)).join("");
+      const downMarkers = (betweenDown[code] || [])
+        .map((tr) => trainMarker(tr, "2", `${name}〜${nextName}間走行中`)).join("");
+      html += `<div class="segment" aria-label="${esc(name)}〜${esc(nextName)}間">
+        <div class="lane lane-up">${upMarkers}</div>
+        <div class="lane lane-down">${downMarkers}</div>
+        <div class="arrow arrow-up" aria-hidden="true"></div>
+        <div class="arrow arrow-down" aria-hidden="true"></div>
       </div>`;
     }
   });
@@ -225,36 +307,10 @@ function render(data) {
   if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
 }
 
-function renderLegend(data) {
-  const counts = {};
-  for (const section of ["atStation", "betweenStation"]) {
-    for (const bound of ["1", "2"]) {
-      for (const e of data[section]?.bounds?.[bound] || []) {
-        for (const tr of e.trains || []) {
-          counts[tr.train] = (counts[tr.train] || 0) + 1;
-        }
-      }
-    }
-  }
-  legendEl.innerHTML = LEGEND_ORDER
-    .filter((t) => counts[t])
-    .map((t) => `<button type="button"
-        class="legend-item${hiddenTypes.has(t) ? " off" : ""}"
-        data-type="${t}" aria-pressed="${!hiddenTypes.has(t)}">
-        <span class="swatch t${t}"></span>${esc(typeName(t))}
-        <span class="count">${counts[t]}本</span>
-      </button>`)
-    .join("");
-}
-
 function renderError(err) {
   routeEl.innerHTML = `<div class="error-box">
     <h2>列車位置を取得できませんでした</h2>
     <p>APIへの接続に失敗しました（${esc(err.message)}）。</p>
-    ${PROXY_BASE ? "" : `<p>プロキシURLが未設定です。Cloudflare Workersに
-      <code>worker.js</code> をデプロイし、そのURLを
-      <code>js/config.js</code> の <code>proxyBase</code> に設定してください。
-      詳しくは README.md をご覧ください。</p>`}
     <p>しばらく待ってから「更新」ボタンを押してください。</p>
   </div>`;
 }
@@ -278,12 +334,13 @@ async function fetchDetail(type, number) {
   return data;
 }
 
-async function openDetail(chip) {
-  const { train: type, number, bound, delay, track, position } = chip.dataset;
+async function openDetail(marker) {
+  const { train: type, number, bound, delay, track, position } = marker.dataset;
   backdrop.hidden = false;
   document.body.style.overflow = "hidden";
   modalContent.innerHTML = `<div class="modal-loading">
-    <div class="spinner"></div><p>${esc(typeName(type))}${esc(number)}号の詳細を取得しています…</p>
+    <div class="spinner"></div>
+    <p>${esc(typeName(type))}${esc(gosuLabel(number))}号の詳細を取得しています…</p>
   </div>`;
   try {
     const { bound: detailBound, train } = await fetchDetail(type, number);
@@ -296,7 +353,7 @@ async function openDetail(chip) {
     console.error("詳細取得失敗", err);
     modalContent.innerHTML = `<div class="error-box">
       <h2>詳細を取得できませんでした</h2>
-      <p>${esc(typeName(type))}${esc(number)}号の情報取得に失敗しました（${esc(err.message)}）。</p>
+      <p>${esc(typeName(type))}${esc(gosuLabel(number))}号の情報取得に失敗しました（${esc(err.message)}）。</p>
     </div>`;
   }
 }
@@ -312,9 +369,8 @@ function trainNumberLabel(fourDigit) {
 }
 
 function detailHtml(type, number, bound, train, ctx) {
-  // 号数は4桁列車番号の下3桁
   const four = train.trainNumber4Digit || "";
-  const gosu = four ? String(parseInt(four.slice(1), 10)) : number;
+  const gosu = four ? gosuFrom4Digit(four) : gosuLabel(number);
   const start = train.startingStation || {};
   const term = train.terminalStation || {};
 
@@ -422,25 +478,11 @@ function detailHtml(type, number, bound, train, ctx) {
 /* ---------- イベント ---------- */
 
 routeEl.addEventListener("click", (e) => {
-  const chip = e.target.closest(".train-chip");
-  if (chip) openDetail(chip);
+  const marker = e.target.closest(".train-marker");
+  if (marker) openDetail(marker);
 });
 
-legendEl.addEventListener("click", (e) => {
-  const item = e.target.closest(".legend-item");
-  if (!item) return;
-  const t = item.dataset.type;
-  if (hiddenTypes.has(t)) hiddenTypes.delete(t);
-  else hiddenTypes.add(t);
-  if (lastData) render(lastData);
-});
-
-$("#delay-only").addEventListener("change", (e) => {
-  delayOnly = e.target.checked;
-  if (lastData) render(lastData);
-});
-
-refreshBtn.addEventListener("click", () => refresh(true));
+refreshBtn.addEventListener("click", () => refresh());
 
 $("#modal-close").addEventListener("click", closeDetail);
 backdrop.addEventListener("click", (e) => {
@@ -449,13 +491,6 @@ backdrop.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !backdrop.hidden) closeDetail();
 });
-
-// 方向ヘッダーをヘッダーの真下に固定するためのオフセット
-function updateStickyOffset() {
-  const h = document.querySelector(".site-header").offsetHeight;
-  document.documentElement.style.setProperty("--sticky-offset", `${h}px`);
-}
-window.addEventListener("resize", updateStickyOffset);
 
 /* ---------- 自動更新 ---------- */
 
@@ -475,5 +510,4 @@ document.addEventListener("visibilitychange", () => {
 
 /* ---------- 初期化 ---------- */
 
-updateStickyOffset();
 refresh();
