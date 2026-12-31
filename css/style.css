@@ -1,0 +1,668 @@
+/* ============================================================
+   東海道・山陽新幹線 列車走行位置
+   ライトモード / スマホ優先 / 縦スクロール路線図
+   ============================================================ */
+
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --ink: #1a2433;
+  --ink-sub: #5b6b7f;
+  --line: #c9d4e2;
+  --line-strong: #8fa6bf;
+  --accent: #0b5fa5;
+  --accent-dark: #083f6e;
+  --danger: #c62828;
+  --shadow: 0 2px 10px rgba(16, 42, 67, 0.12);
+  --radius: 14px;
+  --header-h: auto;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP",
+    "Yu Gothic UI", "Yu Gothic", Meiryo, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+/* ---------- ヘッダー ---------- */
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: linear-gradient(135deg, var(--accent-dark), var(--accent) 70%);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+
+.header-inner {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 12px 16px 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.title-block h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+}
+
+.subtitle {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  opacity: 0.92;
+}
+
+.route-range {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.update-info {
+  text-align: right;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  opacity: 0.95;
+}
+
+.updated-at { display: block; font-weight: 700; font-size: 0.8rem; }
+.countdown { display: block; opacity: 0.85; }
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.refresh-btn:active { background: rgba(255, 255, 255, 0.3); }
+.refresh-btn:disabled { opacity: 0.6; cursor: default; }
+
+.refresh-icon { display: inline-block; font-size: 1rem; line-height: 1; }
+.refresh-btn.spinning .refresh-icon { animation: spin 0.8s linear infinite; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- 凡例・フィルター ---------- */
+
+.legend-bar {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 4px 16px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 10px 3px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.15s;
+}
+
+.legend-item .swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+}
+
+.legend-item.off { opacity: 0.35; }
+.legend-item .count { font-weight: 400; opacity: 0.9; }
+
+.delay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.delay-toggle input { width: 16px; height: 16px; accent-color: #ffb300; }
+
+/* ---------- 方向ヘッダー ---------- */
+
+.bound-heads {
+  position: sticky;
+  top: var(--sticky-offset, 118px);
+  z-index: 40;
+  max-width: 880px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr;
+  background: rgba(244, 246, 249, 0.94);
+  backdrop-filter: blur(4px);
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.bound-head { padding: 7px 10px; color: var(--accent-dark); }
+.bound-head span { margin-left: 6px; font-weight: 400; font-size: 0.72rem; color: var(--ink-sub); }
+.bound-up { text-align: right; }
+.bound-station { text-align: center; color: var(--ink-sub); }
+.bound-down { text-align: left; }
+
+/* ---------- 路線図 ---------- */
+
+.route {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 10px 8px 24px;
+}
+
+.station-row,
+.segment-row {
+  display: grid;
+  grid-template-columns: 1fr 92px 1fr;
+  align-items: stretch;
+}
+
+.lane {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 5px;
+  padding: 4px 6px;
+  min-height: 34px;
+}
+
+.lane-up { justify-content: flex-end; }
+.lane-down { justify-content: flex-start; }
+
+/* 駅 */
+.station-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 2px;
+  text-align: center;
+}
+
+.station-cell::before {
+  /* 縦の線路 */
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  transform: translateX(-50%);
+  background: var(--line-strong);
+  border-radius: 2px;
+}
+
+.station-dot {
+  position: relative;
+  z-index: 1;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3.5px solid var(--accent);
+  margin-bottom: 3px;
+}
+
+.station-row.major .station-dot {
+  width: 16px;
+  height: 16px;
+  border-color: var(--accent-dark);
+  background: #dcebf7;
+}
+
+.station-name {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  padding: 0 4px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.station-row.major .station-name { font-size: 0.98rem; font-weight: 800; }
+
+/* 駅間 */
+.segment-cell {
+  position: relative;
+  min-height: 40px;
+}
+
+.segment-cell::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  transform: translateX(-50%);
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--line-strong) 0 7px,
+    transparent 7px 13px
+  );
+  border-radius: 2px;
+}
+
+.segment-row .lane { align-content: center; }
+
+/* ---------- 列車アイコン ---------- */
+
+.train-chip {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  padding: 3px 8px 4px;
+  border: none;
+  border-radius: 9px;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(16, 42, 67, 0.3);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s, filter 0.1s;
+}
+
+.train-chip:hover { filter: brightness(1.08); }
+.train-chip:active { transform: scale(0.94); }
+
+.train-chip .num {
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.train-chip .track {
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.1;
+  opacity: 0.92;
+}
+
+.train-chip .delay-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  background: var(--danger);
+  color: #fff;
+  border: 1.5px solid #fff;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+/* 愛称ごとの色 */
+.train-chip.t6  { background: linear-gradient(160deg, #f2b705, #d99a00); } /* のぞみ */
+.train-chip.t1  { background: linear-gradient(160deg, #e05252, #c62828); } /* ひかり */
+.train-chip.t2  { background: linear-gradient(160deg, #2b7cd3, #1565c0); } /* こだま */
+.train-chip.t10 { background: linear-gradient(160deg, #00a08a, #00796b); } /* みずほ */
+.train-chip.t11 { background: linear-gradient(160deg, #f06292, #d81b60); } /* さくら */
+.train-chip.t12 { background: linear-gradient(160deg, #9b59c9, #7b1fa2); } /* つばめ */
+.train-chip.t8  { background: linear-gradient(160deg, #78909c, #546e7a); } /* 団体 */
+.train-chip.t9  { background: linear-gradient(160deg, #616161, #424242); } /* 回送 */
+.train-chip.t255{ background: linear-gradient(160deg, #b0bec5, #90a4ae); } /* 未設定 */
+
+.swatch.t6  { background: #e8a100; }
+.swatch.t1  { background: #d32f2f; }
+.swatch.t2  { background: #1565c0; }
+.swatch.t10 { background: #00897b; }
+.swatch.t11 { background: #e91e63; }
+.swatch.t12 { background: #8e24aa; }
+.swatch.t8  { background: #607d8b; }
+.swatch.t9  { background: #616161; }
+
+/* ---------- 状態表示 ---------- */
+
+.loading, .error-box {
+  text-align: center;
+  padding: 56px 20px;
+  color: var(--ink-sub);
+}
+
+.spinner {
+  width: 38px;
+  height: 38px;
+  margin: 0 auto 14px;
+  border: 4px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.error-box {
+  background: #fff3f3;
+  border: 1px solid #f0c4c4;
+  border-radius: var(--radius);
+  color: #7a2020;
+  margin: 24px 8px;
+  text-align: left;
+}
+
+.error-box h2 { margin: 0 0 8px; font-size: 1rem; }
+.error-box p { margin: 6px 0; font-size: 0.85rem; }
+.error-box code {
+  background: rgba(0, 0, 0, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+/* ---------- フッター ---------- */
+
+.site-footer {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 0 16px 32px;
+  font-size: 0.78rem;
+  color: var(--ink-sub);
+  text-align: center;
+}
+
+.disclaimer { font-size: 0.72rem; }
+
+/* ---------- ポップアップ ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(10, 25, 40, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.modal-backdrop[hidden] { display: none; }
+
+.modal {
+  position: relative;
+  background: var(--surface);
+  width: 100%;
+  max-width: 560px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -6px 32px rgba(0, 0, 0, 0.3);
+  animation: slide-up 0.22s ease-out;
+  -webkit-overflow-scrolling: touch;
+}
+
+@keyframes slide-up {
+  from { transform: translateY(36px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.modal-close {
+  position: sticky;
+  top: 10px;
+  float: right;
+  margin: 10px 12px 0 0;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: #eef2f7;
+  color: var(--ink);
+  font-size: 0.95rem;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.modal-content { padding: 18px 20px 28px; }
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+  padding-right: 40px;
+}
+
+.detail-badge {
+  flex-shrink: 0;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.85rem;
+  padding: 7px 12px;
+  border-radius: 10px;
+}
+
+.detail-badge.t6  { background: #e8a100; }
+.detail-badge.t1  { background: #d32f2f; }
+.detail-badge.t2  { background: #1565c0; }
+.detail-badge.t10 { background: #00897b; }
+.detail-badge.t11 { background: #e91e63; }
+.detail-badge.t12 { background: #8e24aa; }
+.detail-badge.t8  { background: #607d8b; }
+.detail-badge.t9  { background: #616161; }
+.detail-badge.t255{ background: #90a4ae; }
+
+.detail-title { margin: 0; font-size: 1.35rem; font-weight: 800; line-height: 1.25; }
+.detail-sub { margin: 2px 0 0; color: var(--ink-sub); font-size: 0.85rem; }
+
+.detail-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #eef4fa;
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin: 14px 0;
+  font-weight: 700;
+}
+
+.detail-route .endpoint { text-align: center; flex: 1; }
+.detail-route .endpoint .st { font-size: 1.05rem; display: block; }
+.detail-route .endpoint .tm { font-size: 0.8rem; color: var(--ink-sub); font-weight: 400; }
+.detail-route .arrow { color: var(--accent); font-size: 1.2rem; }
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.detail-item {
+  background: #f7f9fc;
+  border: 1px solid #e3ebf3;
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+
+.detail-item .label { font-size: 0.7rem; color: var(--ink-sub); font-weight: 700; }
+.detail-item .value { font-size: 0.98rem; font-weight: 800; margin-top: 1px; }
+.detail-item .value.delayed { color: var(--danger); }
+
+.detail-section-title {
+  margin: 20px 0 8px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--accent-dark);
+  border-left: 4px solid var(--accent);
+  padding-left: 8px;
+}
+
+/* 区間（回送含む） */
+.service-list { list-style: none; margin: 0; padding: 0; }
+
+.service-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e3ebf3;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+}
+
+.service-list li.deadhead {
+  background: #f1f1f1;
+  border-style: dashed;
+  color: #555;
+}
+
+.service-tag {
+  flex-shrink: 0;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.service-tag.t6  { background: #e8a100; }
+.service-tag.t1  { background: #d32f2f; }
+.service-tag.t2  { background: #1565c0; }
+.service-tag.t10 { background: #00897b; }
+.service-tag.t11 { background: #e91e63; }
+.service-tag.t12 { background: #8e24aa; }
+.service-tag.t8  { background: #607d8b; }
+.service-tag.t9  { background: #616161; }
+.service-tag.t255{ background: #90a4ae; }
+
+/* 停車駅時刻 */
+.stop-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+
+.stop-table th, .stop-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid #e7eef5;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.stop-table th {
+  font-size: 0.72rem;
+  color: var(--ink-sub);
+  border-bottom: 2px solid var(--line);
+}
+
+.stop-table tr.pass td { color: #9db0c3; }
+.stop-table tr.done td { color: var(--ink-sub); }
+.stop-table tr.current td {
+  background: #fff8e1;
+  font-weight: 800;
+}
+
+.stop-status {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e3ebf3;
+  color: var(--accent-dark);
+  white-space: nowrap;
+}
+
+.stop-status.now { background: #ffb300; color: #4a3200; }
+.stop-status.pass { background: transparent; color: #9db0c3; font-weight: 400; }
+
+.suspension-note {
+  background: #fff3f3;
+  border: 1px solid #f0c4c4;
+  color: #7a2020;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin: 12px 0;
+}
+
+.modal-loading { text-align: center; padding: 44px 0; color: var(--ink-sub); }
+
+/* ---------- 広い画面 ---------- */
+
+@media (min-width: 640px) {
+  .station-row, .segment-row, .bound-heads {
+    grid-template-columns: 1fr 130px 1fr;
+  }
+  .station-name { font-size: 0.95rem; }
+  .station-row.major .station-name { font-size: 1.1rem; }
+  .train-chip { min-width: 54px; }
+  .train-chip .num { font-size: 1.05rem; }
+  .modal-backdrop { align-items: center; padding: 20px; }
+  .modal { border-radius: 20px; }
+  .title-block h1 { font-size: 1.45rem; }
+}
+
+@media (max-width: 380px) {
+  .station-row, .segment-row, .bound-heads {
+    grid-template-columns: 1fr 76px 1fr;
+  }
+  .station-name { font-size: 0.78rem; }
+  .train-chip { min-width: 42px; padding: 3px 6px 4px; }
+  .refresh-label { display: none; }
+  .update-info { display: none; }
+}
