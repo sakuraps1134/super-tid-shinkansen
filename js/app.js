@@ -1,7 +1,7 @@
 "use strict";
 
 /* ============================================================
-   東海道・山陽新幹線 列車走行位置
+   東海道・山陽新幹線 列車在線位置
    - 位置API: train_location_info.json
    - 詳細API: train_info_{種別コード}_{号数}.json
    Cloudflare Workers プロキシ経由で取得する。
@@ -82,7 +82,7 @@ const TRAIN_TYPES = {
   "10": "みずほ", "11": "さくら", "12": "つばめ", "255": "未設定",
 };
 
-const BOUND_NAMES = { "1": "上り（東京方面）", "2": "下り（博多方面）" };
+const BOUND_NAMES = { "1": "上り", "2": "下り" };
 
 /* ---------- 設定 ---------- */
 
@@ -104,6 +104,7 @@ let refreshing = false;
 const detailCache = new Map();
 
 // 編成番号キャッシュ（位置APIに無いため個別列車APIから取得し、当日分を保持）
+let formationCacheDate = new Date().toDateString();
 const formationCache = loadFormationCache();
 const formationFetching = new Set();
 
@@ -112,7 +113,7 @@ function loadFormationCache() {
     const raw = localStorage.getItem("formationCache");
     if (!raw) return new Map();
     const { date, entries } = JSON.parse(raw);
-    if (date !== new Date().toDateString()) return new Map();
+    if (date !== formationCacheDate) return new Map();
     return new Map(Object.entries(entries || {}));
   } catch {
     return new Map();
@@ -122,10 +123,23 @@ function loadFormationCache() {
 function saveFormationCache() {
   try {
     localStorage.setItem("formationCache", JSON.stringify({
-      date: new Date().toDateString(),
+      date: formationCacheDate,
       entries: Object.fromEntries(formationCache),
     }));
   } catch { /* 保存できなくても動作に支障なし */ }
+}
+
+// ページを開いたまま日付が変わったら、前日の編成番号・詳細を翌日分として
+// 使い回したり保存し直したりしないよう、キャッシュを破棄する。
+function discardStaleDailyCaches() {
+  const today = new Date().toDateString();
+  if (today === formationCacheDate) return;
+  formationCacheDate = today;
+  formationCache.clear();
+  detailCache.clear();
+  try {
+    localStorage.removeItem("formationCache");
+  } catch { /* 破棄できなくても当日の表示は再取得でまかなえる */ }
 }
 
 const $ = (sel) => document.querySelector(sel);
@@ -189,6 +203,7 @@ async function fetchLocation() {
 
 async function refresh() {
   if (refreshing) return;
+  discardStaleDailyCaches();
   refreshing = true;
   refreshBtn.disabled = true;
   refreshBtn.classList.add("spinning");
@@ -203,7 +218,7 @@ async function refresh() {
     if (!lastData) {
       renderError(err);
       updatedAtEl.textContent = "取得失敗";
-    } else {
+    } else if (!updatedAtEl.textContent.endsWith("（更新失敗）")) {
       updatedAtEl.textContent += "（更新失敗）";
     }
     countdown = REFRESH_SEC;
@@ -304,7 +319,7 @@ function render(data) {
         <div class="plate-line"></div>
         <div class="plate-bounds">${plateBounds}</div>
       </div>
-      <div class="track-grid" style="grid-template-columns:repeat(${tracks.length},minmax(0,1fr))">
+      <div class="track-grid${tracks.length >= 7 ? " many" : ""}" style="grid-template-columns:repeat(${tracks.length},minmax(0,1fr))">
         ${cells}
       </div>
       ${extra}
@@ -354,9 +369,11 @@ async function ensureFormations(data) {
     while (queue.length) {
       const [key, tr] = queue.shift();
       formationFetching.add(key);
+      const cacheDate = formationCacheDate;
       try {
         const { train } = await fetchDetail(String(tr.train), String(tr.trainNumber));
-        if (train.formationName) {
+        discardStaleDailyCaches();
+        if (train.formationName && cacheDate === formationCacheDate) {
           formationCache.set(key, train.formationName);
           document.querySelectorAll(`[data-formation-for="${key}"]`)
             .forEach((el) => { el.textContent = train.formationName; });
@@ -383,6 +400,8 @@ const backdrop = $("#modal-backdrop");
 const modalContent = $("#modal-content");
 
 async function fetchDetail(type, number) {
+  discardStaleDailyCaches();
+  const cacheDate = formationCacheDate;
   const key = `${type}_${number}`;
   const cached = detailCache.get(key);
   if (cached && Date.now() - cached.at < REFRESH_SEC * 1000) return cached.data;
@@ -392,8 +411,12 @@ async function fetchDetail(type, number) {
   const train = json.trainInfo?.trains?.[0];
   if (!train) throw new Error("列車情報が見つかりません");
   const data = { bound: json.trainInfo.bound, train };
-  detailCache.set(key, { at: Date.now(), data });
-  if (train.formationName) formationCache.set(key, train.formationName);
+  // 取得中に日付が変わっていたら、前日の詳細・編成番号を翌日分として残さない
+  discardStaleDailyCaches();
+  if (cacheDate === formationCacheDate) {
+    detailCache.set(key, { at: Date.now(), data });
+    if (train.formationName) formationCache.set(key, train.formationName);
+  }
   return data;
 }
 
@@ -426,19 +449,10 @@ function closeDetail() {
   document.body.style.overflow = "";
 }
 
-function trainNumberLabel(fourDigit) {
-  if (!fourDigit || fourDigit === "0000") return "なし";
+function trainNumberLabel(fourDigit, emptyLabel = "—") {
+  if (!fourDigit || fourDigit === "0000") return emptyLabel;
   // 0埋めは外す（"0715" -> "715A"）
   return `${String(parseInt(String(fourDigit), 10))}A`;
-}
-
-// 「小倉〜新下関間走行中」の「間走行中」だけ小さく表示する
-function formatPosition(position) {
-  const suffix = "間走行中";
-  if (position && position.endsWith(suffix)) {
-    return `${esc(position.slice(0, -suffix.length))}<span class="position-suffix">${suffix}</span>`;
-  }
-  return esc(position);
 }
 
 function detailHtml(type, number, bound, train, ctx) {
@@ -492,7 +506,7 @@ function detailHtml(type, number, bound, train, ctx) {
       <span class="detail-badge t${esc(type)}">${esc(typeName(type))}</span>
       <div>
         <h2 class="detail-title" id="modal-title">${esc(typeName(type))}${esc(gosu)}号</h2>
-        <p class="detail-sub">列車番号 ${esc(trainNumberLabel(four))} ／ ${esc(BOUND_NAMES[bound] || "")}</p>
+        <p class="detail-sub">${esc(BOUND_NAMES[bound] || "")}</p>
       </div>
     </div>
 
@@ -512,14 +526,6 @@ function detailHtml(type, number, bound, train, ctx) {
 
     <div class="detail-grid">
       <div class="detail-item">
-        <div class="label">現在の位置</div>
-        <div class="value">${formatPosition(ctx.position)}${ctx.track ? `（${esc(ctx.track)}番線）` : ""}</div>
-      </div>
-      <div class="detail-item">
-        <div class="label">遅延</div>
-        <div class="value${ctx.delay > 0 ? " delayed" : ""}">${ctx.delay > 0 ? `${ctx.delay}分遅れ` : "定刻"}</div>
-      </div>
-      <div class="detail-item">
         <div class="label">編成番号</div>
         <div class="value">${esc(train.formationName || "—")}</div>
       </div>
@@ -529,11 +535,11 @@ function detailHtml(type, number, bound, train, ctx) {
       </div>
       <div class="detail-item">
         <div class="label">前充当列車</div>
-        <div class="value">${esc(trainNumberLabel(train.previousTrainNumber))}</div>
+        <div class="value">${esc(trainNumberLabel(train.previousTrainNumber, "出庫"))}</div>
       </div>
       <div class="detail-item">
         <div class="label">次充当列車</div>
-        <div class="value">${esc(trainNumberLabel(train.nextTrainNumber))}</div>
+        <div class="value">${esc(trainNumberLabel(train.nextTrainNumber, "入庫"))}</div>
       </div>
     </div>
 
