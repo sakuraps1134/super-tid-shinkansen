@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>東海道・山陽新幹線 列車走行位置</title>
 <meta name="description" content="東海道・山陽新幹線（東京〜博多）の列車走行位置をリアルタイム表示します。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -18,27 +21,13 @@
     <div class="header-actions">
       <div class="update-info">
         <span id="updated-at" class="updated-at">読み込み中…</span>
-        <span id="countdown" class="countdown"></span>
       </div>
       <button id="refresh-btn" class="refresh-btn" type="button" aria-label="今すぐ更新">
         <span class="refresh-icon" aria-hidden="true">↻</span><span class="refresh-label">更新</span>
       </button>
     </div>
   </div>
-  <div class="legend-bar">
-    <div id="legend" class="legend" role="group" aria-label="列車愛称フィルター"></div>
-    <label class="delay-toggle">
-      <input type="checkbox" id="delay-only">
-      <span>遅延列車のみ</span>
-    </label>
-  </div>
 </header>
-
-<div class="bound-heads" aria-hidden="true">
-  <div class="bound-head bound-up">▲ 上り<span>東京方面</span></div>
-  <div class="bound-head bound-station">駅</div>
-  <div class="bound-head bound-down">下り ▼<span>博多方面</span></div>
-</div>
 
 <main id="route" class="route" aria-live="polite">
   <div class="loading">
@@ -48,7 +37,7 @@
 </main>
 
 <footer class="site-footer">
-  <p>列車アイコンの数字は号数です。タップすると列車番号・時刻・回送区間などの詳細を表示します。</p>
+  <p>列車アイコンをタップすると、列車番号・時刻・回送区間などの詳細を表示します。</p>
   <p class="disclaimer">本サイトは非公式です。表示内容は取得時点の情報であり、実際の運行状況と異なる場合があります。最新の運行情報は各JRの公式情報をご確認ください。</p>
 </footer>
 

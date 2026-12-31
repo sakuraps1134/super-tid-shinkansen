@@ -71,7 +71,7 @@ const STATION_NAMES = {
   "21": "新倉敷", "22": "福山", "35": "新尾道", "23": "三原",
   "41": "東広島", "24": "広島", "25": "新岩国", "26": "徳山",
   "27": "新山口", "42": "厚狭", "28": "新下関", "29": "小倉", "30": "博多",
-  "31": "博多総合車両所",
+  "31": "博多総合車両基地",
   "46": "新鳥栖", "47": "久留米", "48": "筑後船小屋", "49": "新大牟田",
   "50": "新玉名", "51": "熊本", "52": "新八代", "53": "新水俣",
   "54": "出水", "55": "川内", "56": "鹿児島中央", "60": "熊本総合車両所",
@@ -103,10 +103,34 @@ let countdown = REFRESH_SEC;
 let refreshing = false;
 const detailCache = new Map();
 
+// 編成番号キャッシュ（位置APIに無いため個別列車APIから取得し、当日分を保持）
+const formationCache = loadFormationCache();
+const formationFetching = new Set();
+
+function loadFormationCache() {
+  try {
+    const raw = localStorage.getItem("formationCache");
+    if (!raw) return new Map();
+    const { date, entries } = JSON.parse(raw);
+    if (date !== new Date().toDateString()) return new Map();
+    return new Map(Object.entries(entries || {}));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveFormationCache() {
+  try {
+    localStorage.setItem("formationCache", JSON.stringify({
+      date: new Date().toDateString(),
+      entries: Object.fromEntries(formationCache),
+    }));
+  } catch { /* 保存できなくても動作に支障なし */ }
+}
+
 const $ = (sel) => document.querySelector(sel);
 const routeEl = $("#route");
 const updatedAtEl = $("#updated-at");
-const countdownEl = $("#countdown");
 const refreshBtn = $("#refresh-btn");
 
 /* ---------- ユーティリティ ---------- */
@@ -180,7 +204,7 @@ async function refresh() {
       renderError(err);
       updatedAtEl.textContent = "取得失敗";
     } else {
-      countdownEl.textContent = "更新に失敗しました（前回データを表示中）";
+      updatedAtEl.textContent += "（更新失敗）";
     }
     countdown = REFRESH_SEC;
   } finally {
@@ -209,9 +233,11 @@ function trainMarker(tr, bound, positionText) {
   const badge = delay > 0
     ? `<span class="delay-badge">+${esc(delay)}分</span>` : "";
   const icon = `<span class="penta t${esc(type)}" aria-hidden="true"></span>`;
+  const formation = formationCache.get(`${type}_${tr.trainNumber}`) || "";
   const text = `<span class="train-label">
       <span class="name">${esc(typeName(type))}${badge}</span>
       <span class="num">${esc(gosuLabel(tr.trainNumber))}</span>
+      <span class="formation" data-formation-for="${esc(type)}_${esc(tr.trainNumber)}">${esc(formation)}</span>
     </span>`;
   // 下り: アイコンが左、ラベルが右 / 上り: ラベルが左、アイコンが右
   const inner = bound === "1" ? text + icon : icon + text;
@@ -257,7 +283,7 @@ function render(data) {
 
     // 番線不明の列車は駅ボックス下部に表示（通常は発生しない想定）
     const extra = noTrack.length
-      ? `<div class="track-grid" style="grid-template-columns:repeat(${noTrack.length},1fr);margin-top:3px">` +
+      ? `<div class="track-grid" style="grid-template-columns:repeat(${noTrack.length},minmax(0,1fr));margin-top:3px">` +
         noTrack.map(([tr, bound]) =>
           `<div class="track-cell">${trainMarker(tr, bound, `${name}駅停車中`)}
             <span class="track-label">番線不明</span></div>`).join("") +
@@ -278,7 +304,7 @@ function render(data) {
         <div class="plate-line"></div>
         <div class="plate-bounds">${plateBounds}</div>
       </div>
-      <div class="track-grid" style="grid-template-columns:repeat(${tracks.length},1fr)">
+      <div class="track-grid" style="grid-template-columns:repeat(${tracks.length},minmax(0,1fr))">
         ${cells}
       </div>
       ${extra}
@@ -302,9 +328,45 @@ function render(data) {
   });
 
   routeEl.innerHTML = html;
+  ensureFormations(data);
 
   // 自動更新でスクロール位置がずれないように復元
   if (window.scrollY !== scrollY) window.scrollTo(0, scrollY);
+}
+
+// 表示中の列車で編成番号が未取得のものを個別列車APIから補う
+async function ensureFormations(data) {
+  const wanted = new Map();
+  for (const section of ["atStation", "betweenStation"]) {
+    for (const bound of ["1", "2"]) {
+      for (const e of data[section]?.bounds?.[bound] || []) {
+        for (const tr of e.trains || []) {
+          const key = `${tr.train}_${tr.trainNumber}`;
+          if (!formationCache.has(key) && !formationFetching.has(key)) {
+            wanted.set(key, tr);
+          }
+        }
+      }
+    }
+  }
+  const queue = [...wanted.entries()];
+  const workers = Array.from({ length: 8 }, async () => {
+    while (queue.length) {
+      const [key, tr] = queue.shift();
+      formationFetching.add(key);
+      try {
+        const { train } = await fetchDetail(String(tr.train), String(tr.trainNumber));
+        if (train.formationName) {
+          formationCache.set(key, train.formationName);
+          document.querySelectorAll(`[data-formation-for="${key}"]`)
+            .forEach((el) => { el.textContent = train.formationName; });
+        }
+      } catch { /* 取得できなくても表示は継続 */ }
+      formationFetching.delete(key);
+    }
+  });
+  await Promise.all(workers);
+  if (wanted.size) saveFormationCache();
 }
 
 function renderError(err) {
@@ -331,6 +393,7 @@ async function fetchDetail(type, number) {
   if (!train) throw new Error("列車情報が見つかりません");
   const data = { bound: json.trainInfo.bound, train };
   detailCache.set(key, { at: Date.now(), data });
+  if (train.formationName) formationCache.set(key, train.formationName);
   return data;
 }
 
@@ -365,7 +428,8 @@ function closeDetail() {
 
 function trainNumberLabel(fourDigit) {
   if (!fourDigit || fourDigit === "0000") return "なし";
-  return `${fourDigit}A`;
+  // 0埋めは外す（"0715" -> "715A"）
+  return `${String(parseInt(String(fourDigit), 10))}A`;
 }
 
 function detailHtml(type, number, bound, train, ctx) {
@@ -447,7 +511,7 @@ function detailHtml(type, number, bound, train, ctx) {
         <div class="value${ctx.delay > 0 ? " delayed" : ""}">${ctx.delay > 0 ? `${ctx.delay}分遅れ` : "定刻"}</div>
       </div>
       <div class="detail-item">
-        <div class="label">編成名</div>
+        <div class="label">編成番号</div>
         <div class="value">${esc(train.formationName || "—")}</div>
       </div>
       <div class="detail-item">
@@ -455,11 +519,11 @@ function detailHtml(type, number, bound, train, ctx) {
         <div class="value">${esc(trainNumberLabel(four))}</div>
       </div>
       <div class="detail-item">
-        <div class="label">前の担当列車</div>
+        <div class="label">前充当列車</div>
         <div class="value">${esc(trainNumberLabel(train.previousTrainNumber))}</div>
       </div>
       <div class="detail-item">
-        <div class="label">次の担当列車</div>
+        <div class="label">次充当列車</div>
         <div class="value">${esc(trainNumberLabel(train.nextTrainNumber))}</div>
       </div>
     </div>
@@ -499,8 +563,6 @@ setInterval(() => {
   countdown -= 1;
   if (countdown <= 0) {
     refresh();
-  } else if (lastData) {
-    countdownEl.textContent = `次回自動更新まで ${countdown}秒`;
   }
 }, 1000);
 

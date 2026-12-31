@@ -23,6 +23,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
+  overflow-x: hidden;
   font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN",
     "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
   font-weight: 500;
@@ -85,7 +86,6 @@ body {
 }
 
 .updated-at { display: block; font-weight: 700; font-size: 0.8rem; }
-.countdown { display: block; opacity: 0.85; }
 
 .refresh-btn {
   display: inline-flex;
@@ -168,6 +168,8 @@ body {
 }
 
 .track-cell {
+  min-width: 0;
+  overflow: hidden;
   background: var(--cell-bg);
   min-height: 86px;
   display: flex;
@@ -239,6 +241,7 @@ body {
 /* ---------- 列車マーカー（五角形アイコン＋愛称・号数） ---------- */
 
 .train-marker {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -316,10 +319,21 @@ body {
 .train-marker.up { flex-direction: row; }
 .train-marker.up .train-label { text-align: right; }
 
-/* 番線セル内は小さめに */
-.track-cell .train-marker .penta { width: 20px; height: 26px; }
-.track-cell .train-marker .train-label .name { font-size: 0.64rem; }
-.track-cell .train-marker .train-label .num { font-size: 0.78rem; }
+.train-marker .train-label .formation {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #455a6b;
+  min-height: 0.8em;
+  line-height: 1.15;
+}
+
+/* 番線セル内は小さめに（東京・博多の6番線でも枠内に収める） */
+.track-cell .train-marker { gap: 3px; padding: 1px; }
+.track-cell .train-marker .penta { width: 17px; height: 23px; }
+.track-cell .train-marker .train-label .name { font-size: 0.6rem; }
+.track-cell .train-marker .train-label .num { font-size: 0.74rem; }
+.track-cell .train-marker .train-label .formation { font-size: 0.6rem; }
 
 /* ---------- 状態表示 ---------- */
 
@@ -590,6 +604,7 @@ body {
   .track-cell .train-marker .penta { width: 24px; height: 30px; }
   .track-cell .train-marker .train-label .name { font-size: 0.72rem; }
   .track-cell .train-marker .train-label .num { font-size: 0.88rem; }
+  .track-cell .train-marker .train-label .formation { font-size: 0.68rem; }
   .modal-backdrop { align-items: center; padding: 20px; }
   .modal { border-radius: 20px; }
 }
